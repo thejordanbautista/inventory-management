@@ -76,6 +76,7 @@ android {
 
     namespace "com.fleamarketappfrontend"
     defaultConfig {
+        missingDimensionStrategy 'react-native-camera', 'general'
         applicationId "com.fleamarketappfrontend"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
