@@ -1,0 +1,40 @@
+name: Booth checkout
+on:
+  push:
+    paths:
+      - 'inventory-app/frontend/FleaMarketAppFrontend/**'
+      - '.github/workflows/booth.yml'
+  pull_request:
+    paths:
+      - 'inventory-app/frontend/FleaMarketAppFrontend/**'
+      - '.github/workflows/booth.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  checkout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: inventory-app/frontend/FleaMarketAppFrontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: inventory-app/frontend/FleaMarketAppFrontend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: inventory-app/frontend/FleaMarketAppFrontend/package-lock.json
+      - run: npm ci --legacy-peer-deps
+      - run: npx --no-install eslint --max-warnings 0 app.js src/ledger.js __tests__/*.js
+      - run: npm test -- --runInBand --watchman=false
+      - name: Check both production JavaScript bundles
+        run: |
+          for platform in ios android; do
+            npx --no-install react-native bundle --entry-file index.js --platform "$platform" --dev false --max-workers 2 --bundle-output "$RUNNER_TEMP/$platform.js" --assets-dest "$RUNNER_TEMP/$platform-assets"
+            node_modules/react-native/sdks/hermesc/linux64-bin/hermesc -O -emit-binary -out "$RUNNER_TEMP/$platform.hbc" "$RUNNER_TEMP/$platform.js"
+          done

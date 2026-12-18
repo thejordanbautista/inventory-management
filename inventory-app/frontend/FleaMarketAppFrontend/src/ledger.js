@@ -1,3 +1,4 @@
+/* global BigInt */
 // One serialized snapshot per device. A receipt and its inventory changes
 // become visible together, only after storage accepts the write.
 const KEY = 'more-than-jordans/booth/v1';
@@ -19,6 +20,67 @@ function field(text, label) {
   return text.trim();
 }
 
+// Keep preview and the committed receipt on exactly the same cent values.
+// Each piece keeps at least a penny. Allocate the discount across the rest
+// by largest remainder, breaking ties in cart order without floating point.
+function quote(lines, bundle = '', cash = '') {
+  if (!Array.isArray(lines) || !lines.length) {
+    throw new Error('Add a piece to checkout.');
+  }
+  const prices = lines.map(line => money(line.price));
+  if (prices.includes(0)) {
+    throw new Error('Sale price must be greater than zero.');
+  }
+  const subtotal = prices.reduce((a, b) => a + b, 0);
+  const total = bundle.trim() ? money(bundle) : subtotal;
+  if (total > subtotal) {
+    throw new Error('Bundle exceeds the item prices.');
+  }
+  if (total < lines.length) {
+    throw new Error('Allow at least one cent per piece.');
+  }
+  const discount = subtotal - total;
+  if (discount) {
+    const weight = BigInt(subtotal - prices.length);
+    const shares = prices.map((price, index) => {
+      const product = BigInt(price - 1) * BigInt(discount);
+      prices[index] -= Number(product / weight);
+      return {index, remainder: Number(product % weight)};
+    });
+    const leftover = prices.reduce((a, b) => a + b, 0) - total;
+    shares.sort((a, b) => b.remainder - a.remainder || a.index - b.index);
+    for (let i = 0; i < leftover; i++) {
+      prices[shares[i].index]--;
+    }
+  }
+  const change = cash.trim() ? money(cash) - total : null;
+  return {prices, subtotal, total, discount, change};
+}
+
+function onReceipt(state, sku) {
+  return state.sales.some(s => s.lines.some(line => line.sku === sku));
+}
+
+const attributes = ['brand', 'size', 'itemType'];
+
+function findStock(items, query) {
+  const terms = query.toLowerCase().trim().split(/\s+/);
+  return items.filter(item => {
+    if (item.receipt !== null) {
+      return false;
+    }
+    const values = [item.sku, item.name, item.brand, item.itemType]
+      .join(' ')
+      .toLowerCase();
+    const size = item.size?.toLowerCase();
+    return terms.every(term =>
+      term.startsWith('size:')
+        ? size === term.slice(5)
+        : size === term || values.includes(term),
+    );
+  });
+}
+
 function apply(state, action, now) {
   const {items, sales, next} = state;
   if (action.type === 'restore') {
@@ -27,10 +89,22 @@ function apply(state, action, now) {
     }
     return readBackup(action.text);
   }
-  if (action.type === 'add') {
+  if (['add', 'edit', 'remove'].includes(action.type)) {
+    const original =
+      action.type === 'add' ? null : items.find(i => i.sku === action.original);
+    if (action.type !== 'add' && (!original || original.receipt !== null)) {
+      throw new Error('This piece is no longer available.');
+    }
+    const historic = original && onReceipt(state, original.sku);
+    if (action.type === 'remove') {
+      if (historic) {
+        throw new Error('Keep pieces linked to receipts.');
+      }
+      return {...state, items: items.filter(i => i !== original)};
+    }
     const sku = field(action.sku, 'tag').toUpperCase();
     const name = field(action.name, 'name');
-    if (items.some(i => i.sku === sku)) {
+    if (items.some(i => i !== original && i.sku === sku)) {
       throw new Error('That tag is already in use.');
     }
     const price = money(action.price);
@@ -38,9 +112,24 @@ function apply(state, action, now) {
     if (!price) {
       throw new Error('Price must be greater than zero.');
     }
+    if (
+      historic &&
+      (original.sku !== sku || original.name !== name || original.cost !== cost)
+    ) {
+      throw new Error('Only the asking price can change after a receipt.');
+    }
+    const piece = {sku, name, price, cost, receipt: null};
+    for (const key of attributes) {
+      const value = action[key] ?? original?.[key];
+      if (value !== undefined && value !== '') {
+        piece[key] = field(value, key);
+      }
+    }
     return {
       ...state,
-      items: [{sku, name, price, cost, receipt: null}, ...items],
+      items: original
+        ? items.map(i => (i === original ? piece : i))
+        : [piece, ...items],
     };
   }
   if (action.type === 'sell') {
@@ -50,18 +139,23 @@ function apply(state, action, now) {
     if (!payments.includes(action.payment)) {
       throw new Error('Choose a payment method.');
     }
+    const deal = quote(
+      action.lines,
+      action.bundle,
+      action.payment === 'Cash' ? action.cash : '',
+    );
+    if (deal.change !== null && deal.change < 0) {
+      throw new Error('Cash received is below the total.');
+    }
     const tags = new Set();
-    const lines = action.lines.map(({sku, price}) => {
-      const item = items.find(i => i.sku === sku);
+    const inventory = new Map(items.map(i => [i.sku, i]));
+    const lines = action.lines.map(({sku}, index) => {
+      const item = inventory.get(sku);
       if (!item || item.receipt !== null || tags.has(sku)) {
         throw new Error('Tag unavailable: ' + sku);
       }
       tags.add(sku);
-      const amount = money(price);
-      if (!amount) {
-        throw new Error('Sale price must be greater than zero.');
-      }
-      return {sku, name: item.name, cost: item.cost, price: amount};
+      return {sku, name: item.name, cost: item.cost, price: deal.prices[index]};
     });
     const sale = {
       id: next,
@@ -119,6 +213,11 @@ function validate(state) {
     typeof item.name === 'string' &&
     item.name.trim().length > 0 &&
     item.name.length <= 80 &&
+    attributes.every(
+      key =>
+        item[key] === undefined ||
+        (typeof item[key] === 'string' && item[key].length <= 80),
+    ) &&
     item.cost <= 999999999 &&
     item.price <= 999999999 &&
     Number.isSafeInteger(item.price) &&
@@ -192,6 +291,7 @@ function ledger(storage) {
   function commit(action) {
     const transaction = queue.then(async () => {
       const value = apply(await load(), action, new Date().toISOString());
+      validate(value);
       await storage.setItem(KEY, JSON.stringify(value));
       return value;
     });
@@ -218,4 +318,45 @@ function report(sales) {
   return {sold, revenue, profit: revenue - cost};
 }
 
-module.exports = {ledger, money, report, readBackup, payments};
+function byPayment(sales) {
+  return payments
+    .map(payment => {
+      const active = sales.filter(s => s.payment === payment && !s.voided);
+      return {payment, receipts: active.length, ...report(active)};
+    })
+    .filter(group => group.receipts);
+}
+
+function usd(cents) {
+  return (cents < 0 ? '-$' : '$') + (Math.abs(cents) / 100).toFixed(2);
+}
+
+// Customer copy deliberately excludes costs, margins and all other receipts.
+function customerReceipt(sale) {
+  if (!sale || sale.voided) {
+    throw new Error('Choose an active receipt.');
+  }
+  return [
+    'More Than Jordans · Receipt #' + sale.id,
+    new Date(sale.created).toLocaleString(),
+    ...sale.lines.map(
+      line => line.sku + ' · ' + line.name + ' · ' + usd(line.price),
+    ),
+    'Total · ' + usd(report([sale]).revenue) + ' · ' + sale.payment,
+    'Thank you!',
+  ].join('\n');
+}
+
+module.exports = {
+  ledger,
+  money,
+  quote,
+  report,
+  byPayment,
+  usd,
+  customerReceipt,
+  findStock,
+  onReceipt,
+  readBackup,
+  payments,
+};
