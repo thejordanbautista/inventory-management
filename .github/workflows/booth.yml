@@ -30,7 +30,7 @@ jobs:
           cache: npm
           cache-dependency-path: inventory-app/frontend/FleaMarketAppFrontend/package-lock.json
       - run: npm ci --legacy-peer-deps
-      - run: npx --no-install eslint --max-warnings 0 app.js src/ledger.js __tests__/*.js
+      - run: npx --no-install eslint --max-warnings 0 app.js src/ledger.js src/booth/*.js __tests__/*.js
       - run: npm test -- --runInBand --watchman=false
       - name: Check both production JavaScript bundles
         run: |

@@ -1,94 +1,168 @@
 import React from 'react';
 import renderer, {act} from 'react-test-renderer';
-import {TextInput, Pressable} from 'react-native';
+import {Alert, Share, TextInput, Pressable} from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import App from '../app.js';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
 
-it('records a sale through the booth UI', async () => {
-  let tree;
+let tree;
+async function mount() {
   await act(async () => {
     tree = renderer.create(<App />);
   });
-  const tap = async label =>
-    act(async () => {
-      tree.root
-        .findAllByType(Pressable)
-        .find(b => b.props.accessibilityLabel === label)
-        .props.onPress();
-    });
-  await tap('Add');
-  for (const [i, val] of ['a1', 'Windbreaker', '35.25', '10'].entries()) {
-    act(() => tree.root.findAllByType(TextInput)[i].props.onChangeText(val));
+}
+beforeEach(async () => {
+  await AsyncStorage.clear();
+  await mount();
+});
+afterEach(() => {
+  act(() => tree.unmount());
+  jest.restoreAllMocks();
+});
+
+const button = label =>
+  tree.root.findAllByType(Pressable).find(b => {
+    const name = b.props.accessibilityLabel;
+    return typeof label === 'string' ? name === label : label.test(name);
+  });
+const tap = async label => {
+  const target = button(label);
+  expect(target).toBeDefined();
+  expect(target.props.disabled).toBe(false);
+  await act(async () => {
+    target.props.onPress();
+  });
+};
+const input = label =>
+  tree.root
+    .findAllByType(TextInput)
+    .find(t => t.props.accessibilityLabel === label);
+const fill = (label, value) =>
+  act(() => input(label).props.onChangeText(value));
+function textContent(node) {
+  if (typeof node === 'string') {
+    return node;
+  }
+  return (node.children || []).map(textContent).join('');
+}
+const screen = () => textContent(tree.toJSON());
+async function add(tag, name, price, cost) {
+  await tap(button('Add') ? 'Add' : 'Add a piece');
+  fill('Unique tag', tag);
+  fill('Piece name', name);
+  fill('Asking price ($)', price);
+  if (cost) {
+    fill('Cost ($, optional)', cost);
   }
   await tap('Save piece');
-  await tap('Add to cart');
+}
+
+it('records a sale, with private costs kept out of the customer copy', async () => {
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({});
+  await add('a1', 'Windbreaker', '35.25', '10');
+  await tap('Add Windbreaker, A1 to cart');
   await tap('Cart (1)');
   await tap('Record sale · $35.25');
-  expect(JSON.stringify(tree.toJSON())).toContain('Receipt #1 saved.');
-  expect(JSON.stringify(tree.toJSON())).toContain('$25.25');
-  act(() => tree.unmount());
+  expect(screen()).toContain('Receipt #1 saved.');
+  expect(screen()).toContain('$25.25');
+  await tap(/^Receipt #1, Cash/);
+  await tap('Share receipt #1');
+  const {message} = share.mock.calls[0][0];
+  expect(message).toContain('Windbreaker');
+  expect(message).not.toMatch(/\$10\.00|\$25\.25/);
 });
 
 it('edits a piece, collects a negotiated cash total and restores the receipt after restart', async () => {
-  const disk = require('@react-native-async-storage/async-storage');
-  await disk.clear();
-  let tree;
-  async function mount() {
-    await act(async () => {
-      tree = renderer.create(<App />);
-    });
-  }
-  const button = label =>
-    tree.root
-      .findAllByType(Pressable)
-      .find(b => b.props.accessibilityLabel === label);
-  const tap = async label =>
-    act(async () => {
-      button(label).props.onPress();
-    });
-  const fill = (label, value) =>
-    act(() =>
-      tree.root
-        .findAllByType(TextInput)
-        .find(t => t.props.accessibilityLabel === label)
-        .props.onChangeText(value),
-    );
-  const screen = () => JSON.stringify(tree.toJSON());
+  await add('X', 'Tee X', '20');
+  await add('Y', 'Tee Y', '42');
+  await tap('Edit Tee Y, Y, $42');
+  fill('Asking price ($)', '40');
+  await tap('Save changes');
+  await tap('Add Tee X, X to cart');
+  await tap('Add Tee Y, Y to cart');
+  await tap('Cart (2)');
+  fill('Bundle total ($, optional)', '50');
+  expect(screen()).toContain('$33.33');
+  fill('Cash received ($, optional)', '45');
+  expect(button('Check amounts').props.disabled).toBe(true);
+  fill('Cash received ($, optional)', '60');
+  expect(screen()).toContain('$10.00');
+  await tap('Record sale · $50.00');
+  expect(screen()).toContain('Receipt #1 saved.');
+  act(() => tree.unmount());
   await mount();
-  try {
-    for (const [tag, price] of [
-      ['X', '20'],
-      ['Y', '42'],
-    ]) {
-      await tap('Add');
-      fill('Unique tag', tag);
-      fill('Piece name', 'Tee ' + tag);
-      fill('Asking price ($)', price);
-      await tap('Save piece');
-    }
-    await tap('Edit');
-    fill('Asking price ($)', '40');
-    await tap('Save changes');
-    await tap('Add to cart');
-    await tap('Add to cart');
-    await tap('Cart (2)');
-    fill('Bundle total ($, optional)', '50');
-    expect(screen()).toContain('$33.33');
-    fill('Cash received ($, optional)', '45');
-    expect(button('Check amounts').props.disabled).toBe(true);
-    fill('Cash received ($, optional)', '60');
-    expect(screen()).toContain('$10.00');
-    await tap('Record sale · $50.00');
-    expect(screen()).toContain('Receipt #1 saved.');
-    act(() => tree.unmount());
-    await mount();
-    await tap('Sales');
-    expect(screen()).toContain('$50.00');
-    expect(button('Share receipt #1')).toBeDefined();
-  } finally {
-    act(() => tree.unmount());
-  }
+  await tap('Sales');
+  expect(screen()).toContain('$50.00');
+  expect(button('Share receipt #1')).toBeUndefined();
+  await tap(/^Receipt #1, Cash/);
+  expect(button('Share receipt #1')).toBeDefined();
+});
+
+it('keeps the rack searchable and cart selection reversible without losing the filter', async () => {
+  expect(input('Search stock')).toBeUndefined();
+  await add('A', 'Shirt', '35');
+  await add('B', 'Jeans', '50');
+  fill('Search stock', 'shirt');
+  expect(button('Add Jeans, B to cart')).toBeUndefined();
+  await tap('Add Shirt, A to cart');
+  expect(button(/^Edit Shirt/)).toBeUndefined();
+  await tap('Cart (1)');
+  await tap('Remove Shirt, A from cart');
+  await tap('Browse stock');
+  expect(input('Search stock').props.value).toBe('shirt');
+  await tap('Clear search');
+  expect(button('Add Jeans, B to cart')).toBeDefined();
+  expect(button(/^Edit Shirt/)).toBeDefined();
+});
+
+it('clears cash when payment changes and confirms a void before restoring stock', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await add('B', 'Jeans', '50');
+  await tap('Add Jeans, B to cart');
+  await tap('Cart (1)');
+  fill('Cash received ($, optional)', '10');
+  await tap('Venmo');
+  expect(input('Cash received ($, optional)')).toBeUndefined();
+  await tap('Record sale · $50.00');
+  await tap('Payment breakdown');
+  expect(screen()).toContain('Venmo');
+  await tap(/^Receipt #1, Venmo/);
+  await tap('Void #1');
+  expect(button('Share receipt #1')).toBeDefined();
+  const actions = alert.mock.calls[0][2];
+  await act(async () => {
+    await actions.find(a => a.text === 'Void').onPress();
+  });
+  expect(button('Share receipt #1')).toBeUndefined();
+  expect(screen()).toContain('Voided');
+  await tap('Stock');
+  await tap(/^Edit Jeans/);
+  expect(input('Unique tag').props.editable).toBe(false);
+  expect(input('Asking price ($)').props.editable).toBe(true);
+});
+
+it('keeps backups separate from receipts and restores only to an empty ledger', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({});
+  await add('T', 'Tote', '20');
+  await tap('Sales');
+  await tap('Back up');
+  expect(share).not.toHaveBeenCalled();
+  alert.mock.calls[0][2].find(a => a.text === 'Export').onPress();
+  const {message} = share.mock.calls[0][0];
+  act(() => tree.unmount());
+  await AsyncStorage.clear();
+  await mount();
+  await tap('Restore a backup');
+  fill('Inventory export', message);
+  await tap('Review backup');
+  await act(async () => {
+    await alert.mock.calls[1][2].find(a => a.text === 'Restore').onPress();
+  });
+  expect(button('Add Tote, T to cart')).toBeDefined();
+  await tap('Sales');
+  expect(button('Restore')).toBeUndefined();
 });
