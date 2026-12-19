@@ -1,6 +1,7 @@
 /* global BigInt */
 // One serialized snapshot per device. A receipt and its inventory changes
 // become visible together, only after storage accepts the write.
+const {inventoryRows} = require('./inventory');
 const KEY = 'more-than-jordans/booth/v1';
 const payments = ['Cash', 'Card', 'Venmo', 'Other'];
 const empty = () => ({version: 1, next: 1, items: [], sales: []});
@@ -81,8 +82,35 @@ function findStock(items, query) {
   });
 }
 
+function makePiece(action, original) {
+  const sku = field(action.sku, 'tag').toUpperCase();
+  const name = field(action.name, 'name');
+  const price = money(action.price);
+  const cost = money(action.cost || '0');
+  if (!price) {
+    throw new Error('Price must be greater than zero.');
+  }
+  const piece = {sku, name, price, cost, receipt: null};
+  for (const key of attributes) {
+    const value = action[key] ?? original?.[key];
+    if (value !== undefined && value !== '') {
+      piece[key] = field(value, key);
+    }
+  }
+  return piece;
+}
+
+function previewImport(text, items) {
+  return inventoryRows(text, makePiece, items);
+}
+
 function apply(state, action, now) {
   const {items, sales, next} = state;
+  if (action.type === 'import') {
+    // Recheck tags against the current snapshot even if a preview was valid.
+    const pieces = previewImport(action.text, items);
+    return {...state, items: [...pieces, ...items]};
+  }
   if (action.type === 'restore') {
     if (items.length || sales.length) {
       throw new Error('Restore requires an empty device.');
@@ -102,28 +130,19 @@ function apply(state, action, now) {
       }
       return {...state, items: items.filter(i => i !== original)};
     }
-    const sku = field(action.sku, 'tag').toUpperCase();
-    const name = field(action.name, 'name');
-    if (items.some(i => i !== original && i.sku === sku)) {
+    const piece = makePiece(action, original);
+    if (items.some(i => i !== original && i.sku === piece.sku)) {
       throw new Error('That tag is already in use.');
-    }
-    const price = money(action.price);
-    const cost = money(action.cost || '0');
-    if (!price) {
-      throw new Error('Price must be greater than zero.');
     }
     if (
       historic &&
-      (original.sku !== sku || original.name !== name || original.cost !== cost)
+      (original.sku !== piece.sku ||
+        original.name !== piece.name ||
+        original.cost !== piece.cost)
     ) {
-      throw new Error('Only the asking price can change after a receipt.');
-    }
-    const piece = {sku, name, price, cost, receipt: null};
-    for (const key of attributes) {
-      const value = action[key] ?? original?.[key];
-      if (value !== undefined && value !== '') {
-        piece[key] = field(value, key);
-      }
+      throw new Error(
+        'Only the asking price and details can change after a receipt.',
+      );
     }
     return {
       ...state,
@@ -161,6 +180,7 @@ function apply(state, action, now) {
       id: next,
       created: now,
       payment: action.payment,
+      ...(deal.change !== null && {cashReceived: deal.total + deal.change}),
       lines,
       voided: null,
     };
@@ -231,6 +251,12 @@ function validate(state) {
       !s.lines.length ||
       !s.lines.every(validPiece) ||
       !payments.includes(s.payment) ||
+      (s.cashReceived !== undefined &&
+        (s.payment !== 'Cash' ||
+          !Number.isSafeInteger(s.cashReceived) ||
+          s.cashReceived > 999999999 ||
+          s.cashReceived <
+            s.lines.reduce((sum, line) => sum + line.price, 0))) ||
       !validTime(s.created) ||
       (s.voided !== null && !validTime(s.voided)) ||
       new Set(s.lines.map(line => line.sku)).size !== s.lines.length ||
@@ -348,6 +374,7 @@ function customerReceipt(sale) {
 }
 
 module.exports = {
+  previewImport,
   ledger,
   money,
   quote,

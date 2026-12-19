@@ -99,6 +99,7 @@ it('edits a piece, collects a negotiated cash total and restores the receipt aft
   expect(button('Share receipt #1')).toBeUndefined();
   await tap(/^Receipt #1, Cash/);
   expect(button('Share receipt #1')).toBeDefined();
+  expect(screen()).toContain('Cash received $60.00 · Change $10.00');
 });
 
 it('keeps the rack searchable and cart selection reversible without losing the filter', async () => {
@@ -165,4 +166,74 @@ it('keeps backups separate from receipts and restores only to an empty ledger', 
   expect(button('Add Tote, T to cart')).toBeDefined();
   await tap('Sales');
   expect(button('Restore')).toBeUndefined();
+});
+
+it('reviews a pasted rack, corrects errors and adds stock only after confirmation', async () => {
+  await tap('Add a piece');
+  await tap('Spreadsheet');
+  const rows =
+    'Tag\tName\tPrice\tCost\tSize\n001\tButton-down\t$28.50\t9\tS\n002\tJeans\t45\t12\t32';
+  fill('Spreadsheet rows', rows.replace('002', '001'));
+  await tap('Review pieces');
+  expect(screen()).toContain('Row 3');
+  expect(button('Add 2 pieces')).toBeUndefined();
+  fill('Spreadsheet rows', rows);
+  await tap('Review pieces');
+  expect(screen()).toContain('$73.50');
+  await tap('Edit rows');
+  expect(input('Spreadsheet rows').props.value).toBe(rows);
+  await tap('Review pieces');
+  await tap('Add 2 pieces');
+  expect(button('Add Button-down, 001 to cart')).toBeDefined();
+  expect(button('Add Jeans, 002 to cart')).toBeDefined();
+  await tap('Add');
+  await tap('Spreadsheet');
+  fill('Spreadsheet rows', rows);
+  await tap('Review pieces');
+  expect(screen()).toContain('already in your inventory');
+});
+
+it('resumes negotiated prices after restart without tender and never brings back a paid cart', async () => {
+  await add('X', 'Tee', '25');
+  await add('Y', 'Jacket', '55');
+  await tap('Add Tee, X to cart');
+  await tap('Add Jacket, Y to cart');
+  await tap('Cart (2)');
+  fill('Price for Y', '50');
+  fill('Bundle total ($, optional)', '70');
+  fill('Cash received ($, optional)', '100');
+  await act(async () => {
+    tree.unmount();
+  });
+  await mount();
+  expect(screen()).toContain('Cart restored.');
+  await tap('Cart (2)');
+  expect(input('Price for Y').props.value).toBe('50');
+  expect(input('Bundle total ($, optional)').props.value).toBe('70');
+  expect(input('Cash received ($, optional)').props.value).toBe('');
+  await tap('Record sale · $70.00');
+  await act(async () => {
+    tree.unmount();
+  });
+  await mount();
+  expect(button('Cart (2)')).toBeUndefined();
+  await tap('Sales');
+  expect(button(/^Receipt #1, Cash/)).toBeDefined();
+});
+
+it('confirms discarding a cart and removes the draft without selling its pieces', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await add('A', 'Hat', '25');
+  await tap('Add Hat, A to cart');
+  await tap('Cart (1)');
+  await tap('Clear cart');
+  expect(button('Record sale · $25.00')).toBeDefined();
+  await act(async () => {
+    alert.mock.calls[0][2].find(a => a.text === 'Clear').onPress();
+  });
+  expect(button('Add Hat, A to cart')).toBeDefined();
+  act(() => tree.unmount());
+  await mount();
+  expect(button('Cart (1)')).toBeUndefined();
+  expect(button('Add Hat, A to cart')).toBeDefined();
 });

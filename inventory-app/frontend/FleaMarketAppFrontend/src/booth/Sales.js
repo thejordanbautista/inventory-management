@@ -96,7 +96,8 @@ export default function Sales({
       renderItem={({item: sale}) => {
         const expanded = open === sale.id;
         const title = 'Receipt #' + sale.id;
-        const amount = sale.voided ? 'Voided' : usd(report([sale]).revenue);
+        const total = sale.lines.reduce((sum, line) => sum + line.price, 0);
+        const amount = sale.voided ? 'Voided' : usd(total);
         const time = timestamp(sale.created, today);
         const pieces = sale.lines.length;
         return (
@@ -127,6 +128,12 @@ export default function Sales({
                     <Text style={s.body}>{usd(item.price)}</Text>
                   </View>
                 ))}
+                {sale.cashReceived !== undefined && !sale.voided && (
+                  <Text style={s.small}>
+                    Cash received {usd(sale.cashReceived)} · Change{' '}
+                    {usd(sale.cashReceived - total)}
+                  </Text>
+                )}
                 {!sale.voided && (
                   <View style={[s.wrap, s.spread]}>
                     <Link

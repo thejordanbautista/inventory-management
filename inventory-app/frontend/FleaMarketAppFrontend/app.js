@@ -15,10 +15,12 @@ import {
   View,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import {cartStore} from './src/cart';
 import {ledger, quote, readBackup, onReceipt, usd} from './src/ledger';
 import {
   Button,
   Heading,
+  Options,
   Link,
   Tabs,
   s,
@@ -27,10 +29,12 @@ import {
   scrollProps,
 } from './src/booth/ui';
 import {Stock, Editor} from './src/booth/Stock';
+import ImportStock from './src/booth/ImportStock';
 import Checkout from './src/booth/Checkout';
 import Sales from './src/booth/Sales';
 
 const store = ledger(AsyncStorage);
+const cart = cartStore(AsyncStorage);
 const blank = {
   name: '',
   sku: '',
@@ -49,12 +53,15 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [page, setPage] = useState('Stock');
   const [query, setQuery] = useState('');
+  const [entry, setEntry] = useState('One piece');
+  const [sheet, setSheet] = useState('');
   const [draft, setDraft] = useState(blank);
   const [details, setDetails] = useState(false);
   const [editing, setEditing] = useState(null);
   const [bundle, setBundle] = useState('');
   const [cash, setCash] = useState('');
   const [date, setDate] = useState(() => new Date().toDateString());
+  const [cartWarning, setCartWarning] = useState('');
   const [lines, setLines] = useState([]);
   const [backup, setBackup] = useState('');
   const [payment, setPayment] = useState('Cash');
@@ -87,10 +94,46 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [notice]);
 
+  const nextReceipt = data?.next;
+  useEffect(() => {
+    if (!nextReceipt) {
+      return;
+    }
+    let latest = true;
+    cart
+      .save(nextReceipt, lines, bundle)
+      .then(() => {
+        if (latest) {
+          setCartWarning('');
+        }
+      })
+      .catch(() => {
+        if (latest) {
+          setCartWarning(
+            'Could not save the cart. Keep this app open until checkout.',
+          );
+        }
+      });
+    return () => {
+      latest = false;
+    };
+  }, [nextReceipt, lines, bundle]);
+
   async function load() {
     setError('');
     try {
-      setData(await store.load());
+      const inventory = await store.load();
+      try {
+        const saved = await cart.resume(inventory);
+        if (saved) {
+          setLines(saved.lines);
+          setBundle(saved.bundle);
+          setNotice('Cart restored. Check prices and payment.');
+        }
+      } catch {
+        setNotice('Could not restore the cart. Stock and receipts are safe.');
+      }
+      setData(inventory);
     } catch {
       setError('Could not read saved stock. Nothing was changed.');
     }
@@ -159,7 +202,9 @@ export default function App() {
 
   function go(next) {
     Keyboard.dismiss();
+    setSheet('');
     if (next === 'Add') {
+      setEntry('One piece');
       setDetails(false);
     }
     if (next !== 'Edit') {
@@ -203,6 +248,9 @@ export default function App() {
   const toggle = item => {
     Keyboard.dismiss();
     resetDeal();
+    if (lines.length === 1 && lines[0].sku === item.sku) {
+      setPayment('Cash');
+    }
     setLines(prev =>
       prev.some(l => l.sku === item.sku)
         ? prev.filter(l => l.sku !== item.sku)
@@ -216,6 +264,15 @@ export default function App() {
           ],
     );
   };
+  function importPieces(count) {
+    save({type: 'import', text: sheet}, () => {
+      setDraft(blank);
+      setQuery('');
+      go('Stock');
+      setNotice(count + ' added.');
+    });
+  }
+
   function savePiece() {
     save({type: editing ? 'edit' : 'add', ...form}, () => {
       go('Stock');
@@ -239,6 +296,27 @@ export default function App() {
           style: 'destructive',
           onPress: () =>
             save({type: 'remove', original: form.original}, () => go('Stock')),
+        },
+      ],
+    );
+  }
+
+  function clearCart() {
+    Alert.alert(
+      'Clear the cart?',
+      'Discard negotiated prices and keep all pieces in stock.',
+      [
+        {text: 'Cancel', style: 'cancel'},
+        {
+          text: 'Clear',
+          style: 'destructive',
+          onPress: () => {
+            setLines([]);
+            resetDeal();
+            setPayment('Cash');
+            setQuery('');
+            go('Stock');
+          },
         },
       ],
     );
@@ -280,7 +358,8 @@ export default function App() {
 
   const editor = page === 'Add' || page === 'Edit';
   const canRestore = !data.items.length;
-  const title = editor ? (editing ? 'Edit piece' : 'Add a piece') : page;
+  const importing = page === 'Add' && entry === 'Spreadsheet';
+  const title = editor ? (editing ? 'Edit piece' : 'Add stock') : page;
   const count =
     page === 'Stock' ? stock.length : page === 'Cart' ? lines.length : 0;
 
@@ -293,6 +372,9 @@ export default function App() {
         <Heading typing={typing} title={title} count={count}>
           {page === 'Stock' && stock.length > 0 && (
             <Button small plus label="Add" onPress={() => go('Add')} />
+          )}
+          {page === 'Cart' && lines.length > 0 && (
+            <Link label="Clear cart" onPress={clearCart} />
           )}
           {page === 'Sales' &&
             (canRestore ? (
@@ -332,6 +414,11 @@ export default function App() {
             {error}
           </Text>
         )}
+        {!!cartWarning && (
+          <Text accessibilityRole="alert" style={[styles.message, s.error]}>
+            {cartWarning}
+          </Text>
+        )}
         {!!notice && (
           <Text accessibilityLiveRegion="polite" style={styles.message}>
             {notice}
@@ -342,7 +429,28 @@ export default function App() {
             {...{stock, query, setQuery, lines, toggle, edit, go, canRestore}}
           />
         )}
-        {editor && (
+        {page === 'Add' && !typing && (
+          <View style={styles.entry}>
+            <Options
+              choices={['One piece', 'Spreadsheet']}
+              value={entry}
+              onSelect={value => {
+                setEntry(value);
+                setError('');
+              }}
+            />
+          </View>
+        )}
+        {importing && (
+          <ImportStock
+            items={data.items}
+            text={sheet}
+            onChange={setSheet}
+            busy={busy}
+            onConfirm={importPieces}
+          />
+        )}
+        {editor && !importing && (
           <>
             <Editor
               {...{form, historical, details, setDetails}}
@@ -415,6 +523,7 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  entry: {marginHorizontal: 22, marginBottom: 16},
   message: {
     marginHorizontal: 22,
     marginBottom: 12,
