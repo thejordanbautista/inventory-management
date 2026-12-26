@@ -32,6 +32,8 @@ export default function Sales({
     [history, today, date],
   );
   const summary = useMemo(() => report(sales), [sales]);
+  const activeCount = sales.filter(sale => !sale.voided).length;
+  const average = activeCount ? Math.round(summary.revenue / activeCount) : 0;
   return (
     <FlatList
       {...scrollProps}
@@ -49,13 +51,35 @@ export default function Sales({
             }}
           />
           <View style={[a.summary, s.rule]}>
-            <Text style={s.small}>Revenue</Text>
-            <Text style={a.total} adjustsFontSizeToFit numberOfLines={1}>
-              {usd(summary.revenue)}
-            </Text>
-            <Text style={s.body}>
-              {summary.sold} sold · {usd(summary.profit)} gross profit
-            </Text>
+            <View style={a.ticket}>
+              <View style={[s.row, s.spread]}>
+                <Text style={a.caption}>REVENUE</Text>
+                <Text style={a.caption}>{summary.sold} SOLD</Text>
+              </View>
+              <Text style={a.total} adjustsFontSizeToFit numberOfLines={1}>
+                {usd(summary.revenue)}
+              </Text>
+              <View style={a.divider} />
+              <View style={[s.row, s.spread, s.wrap]}>
+                <View>
+                  <Text style={a.key}>Gross profit</Text>
+                  <Text style={a.figure}>{usd(summary.profit)}</Text>
+                </View>
+                <View>
+                  <Text style={a.key}>Avg. sale</Text>
+                  <Text style={a.figure}>{usd(average)}</Text>
+                </View>
+                <View>
+                  <Text style={a.key}>Margin</Text>
+                  <Text style={a.figure}>
+                    {summary.revenue
+                      ? Math.round((100 * summary.profit) / summary.revenue) +
+                        '%'
+                      : '—'}
+                  </Text>
+                </View>
+              </View>
+            </View>
             {summary.sold > 0 && (
               <>
                 <Tap
@@ -158,11 +182,27 @@ export default function Sales({
 }
 
 const a = StyleSheet.create({
-  summary: {paddingTop: 26, paddingBottom: 15, gap: 5},
+  summary: {paddingTop: 16, paddingBottom: 8, gap: 5},
+  ticket: {backgroundColor: green, padding: 19, borderRadius: 17},
+  caption: {
+    color: '#F5EADA',
+    fontSize: 12,
+    letterSpacing: 1.5,
+    fontWeight: '700',
+  },
+  key: {color: '#D6E4D8', fontSize: 13, marginBottom: 5},
+  figure: {
+    fontWeight: '600',
+    fontSize: 17,
+    color: 'white',
+    fontVariant: ['tabular-nums'],
+  },
+  divider: {height: 1, backgroundColor: '#517462', marginVertical: 15},
   total: {
     fontSize: 43,
+    marginTop: 5,
     fontWeight: '600',
-    color: green,
+    color: '#FFFDF3',
     letterSpacing: -1.5,
     fontVariant: ['tabular-nums'],
   },

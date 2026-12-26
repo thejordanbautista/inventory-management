@@ -43,6 +43,9 @@ const blank = {
   brand: '',
   size: '',
   itemType: '',
+  color: '',
+  condition: '',
+  notes: '',
 };
 const dollars = cents => (cents / 100).toFixed(2);
 
@@ -229,9 +232,12 @@ export default function App() {
   const historical = editing && onReceipt(data, editing.original);
   function edit(item) {
     go('Edit');
-    setDetails(!!(item.brand || item.size || item.itemType));
+    setDetails(true);
     setEditing({
       original: item.sku,
+      color: item.color || '',
+      condition: item.condition || '',
+      notes: item.notes || '',
       brand: item.brand || '',
       size: item.size || '',
       itemType: item.itemType || '',

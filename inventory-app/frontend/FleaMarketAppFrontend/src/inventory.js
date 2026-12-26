@@ -10,6 +10,9 @@ const columns = new Map([
   ['cost', 'cost'],
   ['brand', 'brand'],
   ['size', 'size'],
+  ['color', 'color'],
+  ['condition', 'condition'],
+  ['notes', 'notes'],
   ['type', 'itemType'],
   ['item type', 'itemType'],
 ]);

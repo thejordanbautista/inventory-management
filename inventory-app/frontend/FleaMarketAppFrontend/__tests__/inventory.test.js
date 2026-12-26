@@ -32,7 +32,7 @@ test('CSV handles quoted commas, dollar formatting, BOM, blank costs and reorder
 });
 test.each([
   ['Tag,Name,Price,SKU\na,b,1,c', 'only once'],
-  ['Tag,Name,Price,Color\na,b,1,c', 'supported columns'],
+  ['Tag,Name,Price,Unsupported\na,b,1,c', 'supported columns'],
   ['Tag,Name,Price\nA,B,1\na,C,2', 'Row 3'],
   ['Tag,Name,Price\nA,B,1.001', 'Row 2'],
   ['Tag,Name,Price\nA,B,0', 'greater than zero'],

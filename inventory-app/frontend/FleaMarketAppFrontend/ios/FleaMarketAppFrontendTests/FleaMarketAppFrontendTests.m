@@ -2,6 +2,12 @@
 #import <XCTest/XCTest.h>
 
 #import <React/RCTLog.h>
+#import <React/RCTBridgeModule.h>
+
+@interface MTJTagReader : NSObject
+- (void)read:(NSString *)path resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject;
+@end
+
 #import <React/RCTRootView.h>
 
 #define TIMEOUT_SECONDS 60
@@ -24,6 +30,34 @@
     }
   }
   return NO;
+}
+
+- (void)testTagPhotoRecognition
+{
+  UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(650, 320)];
+  UIImage *tag = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+    [UIColor.whiteColor setFill];
+    [context fillRect:CGRectMake(0, 0, 650, 320)];
+    [@"CARHARTT\nSIZE XL" drawAtPoint:CGPointMake(45, 45) withAttributes:@{
+      NSFontAttributeName: [UIFont boldSystemFontOfSize:74],
+      NSForegroundColorAttributeName: UIColor.blackColor
+    }];
+  }];
+  NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"test-tag.png"]];
+  XCTAssertTrue([UIImagePNGRepresentation(tag) writeToURL:url atomically:YES]);
+  XCTestExpectation *read = [self expectationWithDescription:@"Read the printed size"];
+  MTJTagReader *reader = [[NSClassFromString(@"MTJTagReader") alloc] init];
+  XCTAssertNotNil(reader);
+  [reader read:url.absoluteString resolve:^(id value) {
+    XCTAssertTrue([[value uppercaseString] containsString:@"XL"]);
+    XCTAssertTrue([[value uppercaseString] containsString:@"CARHARTT"]);
+    [read fulfill];
+  } reject:^(NSString *code, NSString *message, NSError *error) {
+    XCTFail(@"Vision could not read a printed tag: %@", error);
+    [read fulfill];
+  }];
+  [self waitForExpectationsWithTimeout:20 handler:nil];
+  [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
 }
 
 - (void)testRendersEmptyStockAction

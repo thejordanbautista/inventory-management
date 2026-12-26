@@ -34,7 +34,7 @@ export default function ImportStock({items, text, onChange, busy, onConfirm}) {
           <Text style={s.name}>Paste cells or CSV</Text>
           <Text style={s.body}>
             Include Tag, Name and Price in the first row. You can also add Cost,
-            Brand, Size and Type.
+            Brand, Size, Type, Color, Condition and Notes.
           </Text>
           <TextInput
             accessibilityLabel="Spreadsheet rows"
@@ -94,7 +94,13 @@ export default function ImportStock({items, text, onChange, busy, onConfirm}) {
               <Text style={s.name}>{item.name}</Text>
               <Text style={s.meta}>
                 <Text style={s.tag}>{item.sku}</Text>
-                {[item.brand, item.size, item.itemType]
+                {[
+                  item.brand,
+                  item.size,
+                  item.itemType,
+                  item.color,
+                  item.condition,
+                ]
                   .filter(Boolean)
                   .map(value => '  ·  ' + value)
                   .join('')}

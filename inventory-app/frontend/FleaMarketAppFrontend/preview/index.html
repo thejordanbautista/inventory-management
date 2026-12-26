@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>More Than Jordans · Interactive preview</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #e5e5dc;
+        display: grid;
+        place-items: center;
+        height: 100vh;
+        height: 100dvh;
+        color: #164c3a;
+        font: 13px -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+      }
+      main {
+        width: min(100%, 450px);
+        height: 100%;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        background: #fbf9f2;
+        padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+      }
+      header {
+        padding: 0 20px;
+        background: #eeede4;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      button {
+        font: inherit;
+        background: none;
+        color: inherit;
+        font-weight: 600;
+        border: none;
+        cursor: pointer;
+        min-height: 44px;
+        padding: 0;
+      }
+      button:hover {
+        text-decoration: underline;
+      }
+      #root {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+      }
+      @media (min-width: 500px) and (min-height: 650px) {
+        main {
+          height: min(94dvh, 922px);
+          border-radius: 26px;
+          overflow: hidden;
+          box-shadow: 0 14px 48px #3146301c, 0 0 0 1px #3146300d;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <span>Sample · Resets on reload</span
+        ><button id="reset">Reset demo</button>
+      </header>
+      <div id="root"></div>
+    </main>
+    <!-- bundle -->
+  </body>
+</html>

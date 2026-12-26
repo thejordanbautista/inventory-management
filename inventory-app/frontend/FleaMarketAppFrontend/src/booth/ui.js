@@ -12,6 +12,8 @@ import {
 } from 'react-native';
 
 const icons = {
+  sort: require('./icons/sort.png'),
+  scan: require('./icons/scan.png'),
   Stock: require('./icons/Stock.png'),
   Cart: require('./icons/Cart.png'),
   Sales: require('./icons/Sales.png'),
@@ -24,13 +26,13 @@ const icons = {
   search: require('./icons/search.png'),
   share: require('./icons/share.png'),
 };
-export const ink = '#191C19',
-  green = '#006448',
-  muted = '#646A64',
-  line = '#DFE2DC',
-  paper = '#FDFDFB',
-  wash = '#F0F2EE',
-  negative = '#AD3424';
+export const ink = '#20291F',
+  green = '#164C3A',
+  muted = '#62675E',
+  line = '#DAD9CE',
+  paper = '#FBF9F2',
+  wash = '#EEEDE4',
+  negative = '#A6371F';
 export function Icon({name, size = 22, color = ink, open = false}) {
   return (
     <Image
@@ -123,14 +125,14 @@ export function Heading({title, count, typing, children}) {
     <View style={[s.head, compact && s.shortHead]}>
       {!compact && (
         <View style={s.brand}>
-          <Icon name="mark" size={20} color={green} />
+          <Icon name="mark" size={22} color="#C14C25" />
           <Text style={s.wordmark}>MORE THAN JORDANS</Text>
         </View>
       )}
       <View style={[s.row, s.spread]}>
         <Text accessibilityRole="header" style={s.title}>
           {title}
-          {!!count && (
+          {!!count && title !== 'Stock' && (
             <Text style={s.count}>
               {'\u2002'}
               {count}
@@ -185,7 +187,9 @@ export function Empty({icon, title, children}) {
 
 export function Options({choices, value, onSelect}) {
   const {width, fontScale} = useWindowDimensions();
-  const wrap = choices.length > 2 && width / fontScale < 285;
+  const wrap =
+    choices.length > 2 &&
+    width / fontScale < (choices[0] === 'Rack order' ? 375 : 285);
   return (
     <View style={s.track}>
       {choices.map(choice => {
@@ -214,6 +218,7 @@ export function Field({
   amount = false,
   locked = false,
   inline = false,
+  paired = false,
   placeholder,
   ...props
 }) {
@@ -224,7 +229,7 @@ export function Field({
     Math.max(118, 34 + (18 + digits * 11) * fontScale),
   );
   return (
-    <View style={inline ? s.inline : s.field}>
+    <View style={inline ? s.inline : [s.field, paired && s.paired]}>
       {!!title && <Text style={inline ? s.body : s.label}>{title}</Text>}
       <View
         style={[
@@ -266,18 +271,19 @@ export const s = StyleSheet.create({
   spread: {justifyContent: 'space-between'},
   wrap: {flexDirection: 'row', flexWrap: 'wrap', gap: 14},
   shortHead: {paddingHorizontal: 22, paddingTop: 4, paddingBottom: 6},
-  head: {paddingHorizontal: 22, paddingTop: 14, paddingBottom: 18, gap: 8},
+  head: {paddingHorizontal: 22, paddingTop: 10, paddingBottom: 15, gap: 6},
   brand: {flexDirection: 'row', alignItems: 'center', gap: 5},
-  wordmark: {color: green, fontWeight: '800', fontSize: 11, letterSpacing: 1.4},
+  wordmark: {color: green, fontWeight: '800', fontSize: 11, letterSpacing: 1.8},
   title: {
     color: ink,
-    fontSize: 36,
-    letterSpacing: -1.3,
+    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
+    fontSize: 37,
+    letterSpacing: -1.15,
     fontWeight: '700',
     flexShrink: 1,
   },
   count: {color: muted, fontWeight: '400', fontSize: 22, letterSpacing: -0.4},
-  name: {fontSize: 17, letterSpacing: -0.25, color: ink, fontWeight: '600'},
+  name: {fontSize: 17, letterSpacing: -0.35, color: ink, fontWeight: '600'},
   price: {
     color: ink,
     fontSize: 17,
@@ -290,7 +296,7 @@ export const s = StyleSheet.create({
   meta: {color: muted, fontSize: 14, marginTop: 4},
   tag: {
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-    fontSize: 13,
+    fontSize: 12,
   },
   target: {
     minHeight: 44,
@@ -318,7 +324,7 @@ export const s = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 16,
     paddingVertical: 9,
-    borderRadius: 24,
+    borderRadius: 12,
     gap: 4,
   },
   disabled: {opacity: 0.48},
@@ -329,6 +335,7 @@ export const s = StyleSheet.create({
   active: {color: green, fontWeight: '700'},
   open: {transform: [{rotate: '90deg'}]},
   nav: {
+    backgroundColor: paper,
     flexDirection: 'row',
     borderTopWidth: StyleSheet.hairlineWidth,
     borderColor: line,
@@ -380,7 +387,8 @@ export const s = StyleSheet.create({
   wide: {flexBasis: '45%'},
   chosen: {backgroundColor: 'white', borderWidth: 1, borderColor: line},
   optionText: {fontSize: 15, color: muted, fontWeight: '500'},
-  field: {gap: 8, minWidth: 125, flexGrow: 1, flexBasis: 'auto'},
+  field: {gap: 8, minWidth: 125},
+  paired: {flexBasis: '45%', flexGrow: 1},
   inline: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -401,6 +409,7 @@ export const s = StyleSheet.create({
   locked: {backgroundColor: wash},
   currency: {fontSize: 16, color: muted, marginRight: 5},
   input: {
+    minWidth: 0,
     flex: 1,
     fontSize: 17,
     color: ink,
@@ -412,6 +421,12 @@ export const s = StyleSheet.create({
     fontVariant: ['tabular-nums'],
     fontWeight: '500',
   },
-  footer: {paddingVertical: 12, paddingHorizontal: 22, gap: 8},
+  footer: {
+    paddingVertical: 14,
+    paddingHorizontal: 22,
+    gap: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: line,
+  },
   rule: {borderBottomWidth: StyleSheet.hairlineWidth, borderColor: line},
 });

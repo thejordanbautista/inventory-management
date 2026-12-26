@@ -32,6 +32,10 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Photograph a clothing tag to suggest details for a piece on this device.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose a clothing tag photo to read its text on this device.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIRequiredDeviceCapabilities</key>

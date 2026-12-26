@@ -1,4 +1,4 @@
-import React, {useMemo, useRef} from 'react';
+import React, {useMemo, useRef, useState} from 'react';
 import {
   FlatList,
   useWindowDimensions,
@@ -8,10 +8,13 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import TagScan from './TagScan';
+import Piece from './Piece';
 import {findStock, usd} from '../ledger';
 import {
   Button,
   Empty,
+  Options,
   Field,
   Icon,
   Link,
@@ -35,7 +38,26 @@ export function Stock({
 }) {
   const list = useRef(null);
   const {width, fontScale} = useWindowDimensions();
-  const matches = useMemo(() => findStock(stock, query), [stock, query]);
+  const [sort, setSort] = useState('Rack order');
+  const [sorting, setSorting] = useState(false);
+  const matches = useMemo(() => {
+    const result = findStock(stock, query);
+    if (sort === 'Low first') {
+      result.sort((a, b) => a.price - b.price);
+    }
+    if (sort === 'High first') {
+      result.sort((a, b) => b.price - a.price);
+    }
+    if (sort === 'By tag') {
+      result.sort((a, b) => a.sku.localeCompare(b.sku));
+    }
+    return result;
+  }, [stock, query, sort]);
+  const asking = useMemo(
+    () => matches.reduce((total, item) => total + item.price, 0),
+    [matches],
+  );
+  const compact = width / fontScale < 370;
   const cart = useMemo(() => new Set(lines.map(l => l.sku)), [lines]);
   const search = text => {
     setQuery(text);
@@ -67,7 +89,7 @@ export function Stock({
           autoCorrect={false}
           accessibilityLabel="Search stock"
           placeholderTextColor={muted}
-          accessibilityHint="Search by name, tag, brand, type or size"
+          accessibilityHint="Search by name, tag, brand, type, size, color, condition or notes"
           placeholder={
             width / fontScale < 356
               ? 'Search stock'
@@ -81,6 +103,33 @@ export function Stock({
           </Tap>
         )}
       </View>
+      <View style={[s.row, s.spread, st.summary]}>
+        <Text style={[s.small, s.flex]}>
+          {matches.length} {matches.length === 1 ? 'piece' : 'pieces'} ·{' '}
+          {usd(asking).replace(/\.00$/, '')} asking
+        </Text>
+        <Tap
+          label="Sort stock"
+          expanded={sorting}
+          onPress={() => setSorting(!sorting)}
+          style={st.sort}>
+          <Icon name="sort" color={green} size={17} />
+          <Text style={st.sortText}>{sort}</Text>
+        </Tap>
+      </View>
+      {sorting && (
+        <View style={st.sortMenu}>
+          <Options
+            choices={['Rack order', 'By tag', 'Low first', 'High first']}
+            value={sort}
+            onSelect={v => {
+              setSort(v);
+              setSorting(false);
+              list.current?.scrollToOffset({offset: 0, animated: false});
+            }}
+          />
+        </View>
+      )}
       <FlatList
         {...scrollProps}
         ref={list}
@@ -94,7 +143,13 @@ export function Stock({
         }
         renderItem={({item}) => {
           const selected = cart.has(item.sku);
-          const description = [item.brand, item.size, item.itemType]
+          const description = [
+            item.brand,
+            item.size,
+            item.itemType,
+            item.color,
+            item.condition,
+          ]
             .filter(Boolean)
             .join(' · ');
           const itemLabel = item.name + ', ' + item.sku;
@@ -103,16 +158,24 @@ export function Stock({
             <>
               <View style={s.flex}>
                 <Text style={s.name}>{item.name}</Text>
-                <Text style={s.meta}>
-                  <Text style={s.tag}>{item.sku}</Text>
-                  {description ? '  ·  ' + description : ''}
+                {!!(item.brand || item.size) && (
+                  <Text style={s.meta}>
+                    {[item.brand, item.size].filter(Boolean).join(' · ')}
+                  </Text>
+                )}
+                <Text style={st.stockTag}>
+                  <Text style={s.tag}>#{item.sku}</Text>
+                  {item.condition ? '  /  ' + item.condition : ''}
                 </Text>
               </View>
               <Text style={s.price}>{price}</Text>
             </>
           );
           return (
-            <View style={[s.row, s.rule]}>
+            <View style={[s.row, s.rule, st.line]}>
+              {width / fontScale > 295 && (
+                <Piece item={item} size={compact ? 42 : 58} />
+              )}
               {selected ? (
                 <View style={[s.row, st.piece]}>{info}</View>
               ) : (
@@ -165,6 +228,9 @@ export function Editor({
       label={label}
       title={title}
       amount={amount}
+      paired={
+        amount || ['size', 'itemType', 'color', 'condition'].includes(key)
+      }
       value={form[key]}
       locked={historical && ['sku', 'name', 'cost'].includes(key)}
       autoCapitalize={key === 'sku' ? 'characters' : 'words'}
@@ -174,6 +240,15 @@ export function Editor({
   );
   return (
     <ScrollView {...scrollProps} contentContainerStyle={st.form}>
+      {!form.original && (
+        <TagScan
+          form={form}
+          apply={suggestions => {
+            change({...form, ...suggestions});
+            setDetails(true);
+          }}
+        />
+      )}
       {historical && (
         <Text style={s.small}>
           Tag, name and cost are locked to a past receipt.
@@ -186,11 +261,11 @@ export function Editor({
         {field('cost', 'Cost ($, optional)', 'Cost (optional)', true)}
       </View>
       <Tap
-        label="Brand, size and type"
+        label="Piece details"
         expanded={details}
         onPress={() => setDetails(!details)}
         style={[s.row, s.spread]}>
-        <Text style={s.name}>Brand, size and type</Text>
+        <Text style={s.name}>Piece details</Text>
         <Icon name="right" color={muted} size={17} open={details} />
       </Tap>
       {details && (
@@ -200,6 +275,18 @@ export function Editor({
             {field('size', 'Size', 'Size')}
             {field('itemType', 'Type', 'Type')}
           </View>
+          <View style={s.wrap}>
+            {field('color', 'Color', 'Color')}
+            {field('condition', 'Condition', 'Condition')}
+          </View>
+          <Field
+            label="Fit and wear notes"
+            title="Fit and wear notes"
+            value={form.notes}
+            placeholder="Measurements, repairs, flaws"
+            autoCapitalize="sentences"
+            onChangeText={notes => change({...form, notes})}
+          />
         </>
       )}
       {!!form.original && !historical && (
@@ -210,9 +297,20 @@ export function Editor({
 }
 
 const st = StyleSheet.create({
+  line: {gap: 10},
+  summary: {
+    marginHorizontal: 22,
+    borderBottomWidth: 1,
+    borderBottomColor: '#DCD9CB',
+    flexWrap: 'wrap',
+  },
+  stockTag: {color: muted, marginTop: 4, fontSize: 12},
+  sort: {flexDirection: 'row', gap: 4},
+  sortText: {fontWeight: '600', fontSize: 14, color: green},
+  sortMenu: {paddingHorizontal: 20, paddingVertical: 8},
   search: {
     marginHorizontal: 22,
-    marginBottom: 8,
+    marginBottom: 2,
     flexDirection: 'row',
     gap: 9,
     alignItems: 'center',
@@ -221,15 +319,15 @@ const st = StyleSheet.create({
     paddingLeft: 14,
     minHeight: 48,
   },
-  piece: {flex: 1, paddingVertical: 18},
+  piece: {flex: 1, paddingVertical: 14, gap: 6},
   circle: {
     alignItems: 'center',
     justifyContent: 'center',
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: '#E7F1EB',
+    backgroundColor: '#E4EAE1',
   },
   selected: {backgroundColor: green},
-  form: {paddingHorizontal: 22, paddingBottom: 24, gap: 20},
+  form: {paddingHorizontal: 22, paddingBottom: 24, gap: 15},
 });

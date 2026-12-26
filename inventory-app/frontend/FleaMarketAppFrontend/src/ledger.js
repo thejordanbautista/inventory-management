@@ -62,7 +62,7 @@ function onReceipt(state, sku) {
   return state.sales.some(s => s.lines.some(line => line.sku === sku));
 }
 
-const attributes = ['brand', 'size', 'itemType'];
+const attributes = ['brand', 'size', 'itemType', 'color', 'condition', 'notes'];
 
 function findStock(items, query) {
   const terms = query.toLowerCase().trim().split(/\s+/);
@@ -70,7 +70,15 @@ function findStock(items, query) {
     if (item.receipt !== null) {
       return false;
     }
-    const values = [item.sku, item.name, item.brand, item.itemType]
+    const values = [
+      item.sku,
+      item.name,
+      item.brand,
+      item.itemType,
+      item.condition,
+      item.color,
+      item.notes,
+    ]
       .join(' ')
       .toLowerCase();
     const size = item.size?.toLowerCase();

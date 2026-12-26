@@ -2,8 +2,10 @@ import React from 'react';
 import renderer, {act} from 'react-test-renderer';
 import {Alert, Share, TextInput, Pressable} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import {readPhoto} from '../src/readPhoto';
 import App from '../app.js';
 
+jest.mock('../src/readPhoto', () => ({readPhoto: jest.fn()}));
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
@@ -236,4 +238,46 @@ it('confirms discarding a cart and removes the draft without selling its pieces'
   await mount();
   expect(button('Cart (1)')).toBeUndefined();
   expect(button('Add Hat, A to cart')).toBeDefined();
+});
+
+it('reviews a photo before filling missing fields and keeps money and existing text untouched', async () => {
+  readPhoto.mockResolvedValueOnce(
+    'Carhartt\nItem: Field Jacket\nSize M\nColor: Tan\n$50',
+  );
+  await tap('Add a piece');
+  fill('Unique tag', 'T01');
+  fill('Piece name', 'Chore coat');
+  fill('Asking price ($)', '60');
+  await tap('Read a tag');
+  await tap('Choose photo');
+  expect(input('Label text').props.value).toContain('Carhartt');
+  expect(input('Brand')).toBeUndefined();
+  await tap('Fill empty fields');
+  expect(input('Brand').props.value).toBe('Carhartt');
+  expect(input('Size').props.value).toBe('M');
+  expect(input('Color').props.value).toBe('Tan');
+  expect(input('Piece name').props.value).toBe('Chore coat');
+  expect(input('Asking price ($)').props.value).toBe('60');
+  fill('Condition', 'Worn');
+  fill('Fit and wear notes', 'Cuff repair');
+  await tap('Save piece');
+  fill('Search stock', 'repair worn tan');
+  expect(button('Add Chore coat, T01 to cart')).toBeDefined();
+  await tap(/^Edit Chore coat/);
+  expect(input('Condition').props.value).toBe('Worn');
+  expect(input('Fit and wear notes').props.value).toBe('Cuff repair');
+});
+
+it('can cancel a camera or recover from permission errors without losing work', async () => {
+  readPhoto
+    .mockResolvedValueOnce(null)
+    .mockRejectedValueOnce(new Error('Camera denied'));
+  await tap('Add a piece');
+  fill('Piece name', 'Hand entry');
+  await tap('Read a tag');
+  await tap('Camera');
+  expect(button('Fill empty fields')).toBeUndefined();
+  await tap('Camera');
+  expect(screen()).toContain('Camera denied');
+  expect(input('Piece name').props.value).toBe('Hand entry');
 });

@@ -1,5 +1,12 @@
 import React, {useRef} from 'react';
-import {ScrollView, StyleSheet, Text, View} from 'react-native';
+import {
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import Piece from './Piece';
 import {quote, usd, payments} from '../ledger';
 import {
   Button,
@@ -27,6 +34,7 @@ export default function Checkout({
   record,
   busy,
 }) {
+  const {width, fontScale} = useWindowDimensions();
   const scroll = useRef(null);
   const enteringCash = useRef(false);
   // Both the keypad and the compact header resize the checkout.
@@ -69,6 +77,7 @@ export default function Checkout({
               onPress={() => toggle(item)}>
               <Icon name="close" size={19} color={muted} />
             </Tap>
+            {width / fontScale >= 390 && <Piece item={item} size={41} />}
             <View style={s.flex}>
               <Text style={s.name}>{item.name}</Text>
               <Text style={s.meta}>
@@ -100,6 +109,11 @@ export default function Checkout({
                 setCash('');
               }}
             />
+            {deal && !deal.discount && (
+              <Text style={s.small}>
+                {lines.length} pieces · {usd(deal.subtotal)} subtotal
+              </Text>
+            )}
             {!!deal?.discount && (
               <Text style={s.small}>
                 {usd(deal.subtotal)} subtotal · {usd(deal.discount)} off
@@ -168,6 +182,6 @@ export default function Checkout({
 const c = StyleSheet.create({
   remove: {marginLeft: -11},
   line: {paddingVertical: 14, gap: 6},
-  group: {paddingVertical: 20, gap: 14},
+  group: {paddingVertical: 18, gap: 12},
   hint: {textAlign: 'center'},
 });
